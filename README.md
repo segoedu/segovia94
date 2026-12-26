@@ -33,7 +33,7 @@ Cargando barrios...
 Colocando el Acueducto, piedra a piedra...
 ```
 
-► Puedes **[jugar ahora](https://segoedu.github.io/segovia94/segovia94.html)** o descargar [`segovia94.html`](segovia94.html) y abrirlo con doble clic: es un solo archivo y funciona sin conexión.
+► Puedes **[jugar ahora](https://segoedu.github.io/segovia94/segovia94.html)** o descargar [`segovia94.html`](segovia94.html) y abrirlo con doble clic, sin conexión.
 
 ## C:\\JUEGOS> DIR *.JPG
 
