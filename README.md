@@ -77,6 +77,7 @@ Colocando el Acueducto, piedra a piedra...
 | `F4` | Velocidad: lenta, normal o rápida |
 | Letras | La opción resaltada: **T**irar, **E**dificar, **H**ipotecas, **N**egociar... |
 | Flechas, `Intro`, `Esc` | Moverse, aceptar y volver |
+| `+` y `-` | Al negociar, subir o bajar el dinero |
 
 Con el ratón también se puede todo, y si pulsas una casilla ves su escritura. La
 partida se guarda sola al empezar cada turno.
