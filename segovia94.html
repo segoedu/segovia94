@@ -456,7 +456,7 @@ function nombres(x,y,texto){
     for(const m of texto.matchAll(re)) put(x+m.index,y,m[0],p.col,0);
   }
 }
-// ops: [{l:texto, v:valor, k:tecla, off:bool, cal:casilla, cab:título de grupo, jug:colorea al jugador}]   esc: valor al pulsar Esc   calles: colorea también lin
+// ops: [{l:texto, v:valor, k:tecla, off:bool, cal:casilla, cab:título de grupo, jug:colorea al jugador, due:dueño, su ficha va delante}]   esc: valor al pulsar Esc   calles: colorea también lin
 async function menu({t,lin=[],ops,esc,sel=0,franja,calles,mas,y:y0}){
   const VIS=Math.min(ops.length,Math.max(3,18-lin.length)), w=Math.max(...lin.map(l=>l.length),...ops.map(o=>o.l.length+2),t.length+2,18)+6;
   const h=lin.length+VIS+(lin.length?5:4), x=(COLS-w)>>1, y=y0??Math.max(1,(24-h)>>1), oy=y+(lin.length?lin.length+3:2);
@@ -476,6 +476,7 @@ async function menu({t,lin=[],ops,esc,sel=0,franja,calles,mas,y:y0}){
       if(o.cab){ put(x+2,oy+i,('── '+o.l+' ').padEnd(w-4,'─'),0,7); continue; }
       put(x+2,oy+i,((s?'► ':'  ')+o.l).padEnd(w-4),s?15:o.off?8:0,s?0:7);
       if(o.cal!==undefined) etiqueta(x+4,oy+i,o.l,o.cal);
+      if(o.due&&cfg.color) put(x+4,oy+i,o.due.s,o.due.col,0);
       if(o.jug) nombres(x+4,oy+i,o.l);
       const p=o.k&&!o.off?o.l.toUpperCase().indexOf(o.k):-1;
       if(p>=0&&!s) put(x+4+p,oy+i,o.l[p],cfg.color?4:15,cfg.color?7:0);
@@ -766,7 +767,7 @@ async function menuHip(p,soloHip){
   }
 }
 async function menuInfo(p){
-  const i=await menu({t:'VER ESCRITURA',ops:T.map((s,i)=>({l:s.n+(G.due[i]>=0?'  '+G.pl[G.due[i]].s:''),v:i,cal:i})).filter(o=>T[o.v].g),esc:-1});
+  const i=await menu({t:'VER ESCRITURA',ops:T.map((s,i)=>({l:(G.pl[G.due[i]]?.s||' ')+' '+s.n,v:i,cal:i,due:G.pl[G.due[i]]})).filter(o=>T[o.v].g),esc:-1});
   if(i>=0) await escritura(i);
 }
 
