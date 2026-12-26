@@ -449,7 +449,14 @@ out.addEventListener('wheel',e=>emite({k:e.deltaY>0?'ArrowDown':'ArrowUp'}),{pas
 function etiqueta(x,y,texto,i){
   const k=cfg.color?texto.indexOf(T[i].n):-1; if(k>=0) put(x+k,y,T[i].n,15,BARRIOS[T[i].g].col);
 }
-// ops: [{l:texto, v:valor, k:tecla, off:bool, cal:casilla, cab:título de grupo}]   esc: valor al pulsar Esc   calles: colorea también lin
+// Nombres de jugadores con el color de su ficha, sobre negro para que se lean
+function nombres(x,y,texto){
+  if(cfg.color&&G) for(const p of G.pl){
+    const re=new RegExp('(?<![\\p{L}\\p{N}])(?:'+p.s+' )?'+p.n.replace(/[.\-]/g,'\\$&')+'(?![\\p{L}\\p{N}])','gu');
+    for(const m of texto.matchAll(re)) put(x+m.index,y,m[0],p.col,0);
+  }
+}
+// ops: [{l:texto, v:valor, k:tecla, off:bool, cal:casilla, cab:título de grupo, jug:colorea al jugador}]   esc: valor al pulsar Esc   calles: colorea también lin
 async function menu({t,lin=[],ops,esc,sel=0,franja,calles,mas,y:y0}){
   const VIS=Math.min(ops.length,Math.max(3,18-lin.length)), w=Math.max(...lin.map(l=>l.length),...ops.map(o=>o.l.length+2),t.length+2,18)+6;
   const h=lin.length+VIS+(lin.length?5:4), x=(COLS-w)>>1, y=y0??Math.max(1,(24-h)>>1), oy=y+(lin.length?lin.length+3:2);
@@ -461,7 +468,7 @@ async function menu({t,lin=[],ops,esc,sel=0,franja,calles,mas,y:y0}){
     if(franja!==undefined&&cfg.color) put(x+1,y+1,' '.repeat(w-2),15,franja);
     lin.forEach((l,i)=>{
       put(x+3,y+2+i,l,0,7);
-      const c=calles?T.findIndex(s=>s.g&&l.startsWith('  '+s.n)):-1; if(c>=0) etiqueta(x+3,y+2+i,l,c);
+      const c=calles?T.findIndex(s=>s.g&&l.startsWith('  '+s.n)):-1; if(c>=0) etiqueta(x+3,y+2+i,l,c); else if(calles||mas) nombres(x+3,y+2+i,l);
     });
     if(sel<top) top=ops[sel-1]?.cab?sel-1:sel; if(sel>=top+VIS) top=sel-VIS+1;
     for(let i=0;i<VIS;i++){
@@ -469,6 +476,7 @@ async function menu({t,lin=[],ops,esc,sel=0,franja,calles,mas,y:y0}){
       if(o.cab){ put(x+2,oy+i,('── '+o.l+' ').padEnd(w-4,'─'),0,7); continue; }
       put(x+2,oy+i,((s?'► ':'  ')+o.l).padEnd(w-4),s?15:o.off?8:0,s?0:7);
       if(o.cal!==undefined) etiqueta(x+4,oy+i,o.l,o.cal);
+      if(o.jug) nombres(x+4,oy+i,o.l);
       const p=o.k&&!o.off?o.l.toUpperCase().indexOf(o.k):-1;
       if(p>=0&&!s) put(x+4+p,oy+i,o.l[p],cfg.color?4:15,cfg.color?7:0);
     }
@@ -801,7 +809,7 @@ function lineasTrato(a,b,da,db,din){
 }
 const negociables=p=>de(p).filter(libreCasas);
 async function menuTrato(p){
-  const id=await menu({t:'TRATO CON...',ops:vivos().filter(o=>o!==p).map(o=>({l:`${o.s} ${o.n}`,v:o.id})),esc:-1});
+  const id=await menu({t:'TRATO CON...',ops:vivos().filter(o=>o!==p).map(o=>({l:`${o.s} ${o.n} (${pts(o.din)})`,v:o.id,jug:true})),esc:-1});
   if(id<0) return; const o=G.pl[id], da=new Set(), db=new Set(); let din=0, sel=0;
   for(;;){
     const A=negociables(p),B=negociables(o);
