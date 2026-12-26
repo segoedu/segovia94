@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SEGOVIA 94</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  body{display:flex;align-items:center;justify-content:center}
+  canvas{display:block;width:min(100vw,150vh);height:min(100vh,66.667vw);cursor:default;touch-action:manipulation}
+  #voz{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+</style>
+</head>
+<body>
+<canvas id="c" width="2160" height="1200" role="img" aria-label="Pantalla de texto del juego Segovia 94"></canvas>
+<div id="voz" aria-live="polite"></div>
+<script>
+'use strict';
+/* ====================================================================
+   PROGRAM Segovia94;   { USES Crt, Dos, Recuerdos; }
+   Un juego de compraventa de calles, en modo texto de 80x25.
+   ==================================================================== */
+
+/* ---------- { UNIT Crt } pantalla de texto ---------- */
+const COLS=80, ROWS=25, CW=9, CH=16;
+const PAL=['#000000','#0000aa','#00aa00','#00aaaa','#aa0000','#aa00aa','#aa5500','#aaaaaa',
+           '#555555','#5555ff','#55ff55','#55ffff','#ff5555','#ff55ff','#ffff55','#ffffff'];
+const out=document.getElementById('c'), octx=out.getContext('2d');
+const low=document.createElement('canvas'); low.width=COLS*CW; low.height=ROWS*CH;
+const lctx=low.getContext('2d');
+const scr=Array.from({length:ROWS*COLS},()=>({c:' ',f:7,b:0}));
+
+// Segmentos de los marcos: v=[x,y0,y1]  h=[y,x0,x1]
+const V=(x,a=0,b=16)=>[x,a,1,b-a], H=(y,a=0,b=9)=>[a,y,b-a,1];
+const BOX={
+ '─':[H(7)],'│':[V(4)],'┌':[H(7,4),V(4,7)],'┐':[H(7,0,5),V(4,7)],'└':[H(7,4),V(4,0,8)],'┘':[H(7,0,5),V(4,0,8)],
+ '├':[V(4),H(7,4)],'┤':[V(4),H(7,0,5)],'┬':[H(7),V(4,7)],'┴':[H(7),V(4,0,8)],'┼':[H(7),V(4)],
+ '═':[H(5),H(9)],'║':[V(2),V(6)],
+ '╔':[H(5,2),V(2,5),H(9,6),V(6,9)],'╗':[H(5,0,7),V(6,5),H(9,0,3),V(2,9)],
+ '╚':[H(9,2),V(2,0,10),H(5,6),V(6,0,6)],'╝':[H(9,0,7),V(6,0,10),H(5,0,3),V(2,0,6)],
+ '╤':[H(5),H(9),V(4,9)],'╧':[H(5),H(9),V(4,0,6)],'╟':[V(2),V(6),H(7,6)],'╢':[V(2),V(6),H(7,0,3)],
+ '╠':[V(2),V(6,0,6),V(6,9),H(5,6),H(9,6)],'╣':[V(6),V(2,0,6),V(2,9),H(5,0,3),H(9,0,3)],
+ '█':[[0,0,9,16]],'▀':[[0,0,9,8]],'▄':[[0,8,9,8]],'▌':[[0,0,5,16]],'▐':[[4,0,5,16]],'■':[[1,4,7,7]]
+};
+const PIX={
+ '¤':['   XXX   ','  X   X  ','  X   X  ',' XXXXXXX ',' XXX XXX ',' XXX XXX ',' XXXXXXX ',' XXXXXXX ','         '],   // candado
+ '▥':[' XXXXXXX ',' X XXX X ',' XXXXXXX ',' X XXX X ',' XXXXXXX ',' X XXX X ',' XXXXXXX ',' XXX XXX ',' XXX XXX '],
+ '⚄':['XXXXXXXXX','XXXXXXXXX','XX XXX XX','XXXXXXXXX','XXXX XXXX','XXXXXXXXX','XX XXX XX','XXXXXXXXX','XXXXXXXXX'],
+ '⌂':['    X    ','   XXX   ','  XXXXX  ',' XXXXXXX ',' XXXXXXX ',' XXXXXXX ',' XX   XX ',' XX   XX ',' XX   XX '],
+ '☺':[' XXXXXXX ','X       X','X XX XX X','X       X','X       X','X X   X X','X  XXX  X','X       X',' XXXXXXX '],
+ '♠':['    X    ','   XXX   ','  XXXXX  ',' XXXXXXX ','XXXXXXXXX','XXXXXXXXX',' XX X XX ','    X    ','  XXXXX  '],
+ '♣':['   XXX   ','  XXXXX  ','   XXX   ',' XX X XX ','XXXXXXXXX','XXXXXXXXX',' XX X XX ','    X    ','  XXXXX  '],
+ '♦':['    X    ','   XXX   ','  XXXXX  ',' XXXXXXX ','XXXXXXXXX',' XXXXXXX ','  XXXXX  ','   XXX   ','    X    '],
+ '►':['         ',' XX      ',' XXXX    ',' XXXXXX  ',' XXXXXXXX',' XXXXXX  ',' XXXX    ',' XX      ','         '],
+ '●':['         ','  XXXXX  ',' XXXXXXX ',' XXXXXXX ',' XXXXXXX ',' XXXXXXX ','  XXXXX  ','         ','         '],
+ '▲':['    X    ','    X    ','   XXX   ','   XXX   ','  XXXXX  ','  XXXXX  ',' XXXXXXX ','         ','         '],
+ '▼':['         ',' XXXXXXX ','  XXXXX  ','  XXXXX  ','   XXX   ','   XXX   ','    X    ','    X    ','         ']
+};
+const glyphs=new Map();
+function glyph(ch,fg){
+  const key=ch+fg; let g=glyphs.get(key); if(g) return g;
+  g=document.createElement('canvas'); g.width=CW; g.height=CH;
+  const x=g.getContext('2d',{willReadFrequently:true}); x.fillStyle=PAL[fg];
+  if(BOX[ch]) for(const r of BOX[ch]) x.fillRect(...r);
+  else if('░▒▓'.includes(ch)){
+    for(let j=0;j<CH;j++)for(let i=0;i<CW;i++){
+      const on= ch==='░' ? (j%2===0&&(i+j)%4===0) : ch==='▒' ? (i+j)%2===0 : !(j%2===0&&(i+j)%4===0);
+      if(on) x.fillRect(i,j,1,1);
+    }
+  } else if(PIX[ch]) PIX[ch].forEach((row,j)=>[...row].forEach((q,i)=>{if(q==='X')x.fillRect(i,j+3,1,1);}));
+  else {
+    // letra del sistema pasada a 1 bit, para que parezca la fuente de la VGA
+    x.font='15px Consolas,"Lucida Console",Menlo,"DejaVu Sans Mono","Courier New",monospace';
+    x.textAlign='center'; x.textBaseline='alphabetic'; x.fillStyle='#fff'; x.fillText(ch,CW/2,12.5);
+    const d=x.getImageData(0,0,CW,CH), n=parseInt(PAL[fg].slice(1),16);
+    for(let i=0;i<d.data.length;i+=4){
+      const on=d.data[i+3]>88;
+      d.data[i]=n>>16; d.data[i+1]=n>>8&255; d.data[i+2]=n&255; d.data[i+3]=on?255:0;
+    }
+    x.putImageData(d,0,0);
+  }
+  glyphs.set(key,g); return g;
+}
+function put(x,y,s,f=7,b=0){
+  for(const ch of String(s)){ if(x>=0&&x<COLS&&y>=0&&y<ROWS){const q=scr[y*COLS+x];q.c=ch;q.f=f;q.b=b;} x++; }
+}
+function fill(x,y,w,h,ch=' ',f=7,b=0){ for(let j=0;j<h;j++) put(x,y+j,ch.repeat(w),f,b); }
+function frame(x,y,w,h,title,f=0,b=7){            // ventana con marco doble y sombra
+  for(let j=1;j<=h;j++)for(let i=2;i<w+2;i++){
+    if(j<h&&i<w) continue; const X=x+i,Y=y+j;
+    if(X<COLS&&Y<ROWS){const q=scr[Y*COLS+X];q.f=8;q.b=0;}
+  }
+  fill(x,y,w,h,' ',f,b);
+  put(x,y,'╔'+'═'.repeat(w-2)+'╗',f,b); put(x,y+h-1,'╚'+'═'.repeat(w-2)+'╝',f,b);
+  for(let j=1;j<h-1;j++){put(x,y+j,'║',f,b);put(x+w-1,y+j,'║',f,b);}
+  if(title){const t=` ${title} `; put(x+((w-t.length)>>1),y,t,15,0);}
+}
+let mudo=false;                                     // sin pintar, para simulaciones
+function flush(){
+  for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){
+    const q=scr[y*COLS+x]; lctx.fillStyle=PAL[q.b]; lctx.fillRect(x*CW,y*CH,CW,CH);
+    if(q.c!==' ') lctx.drawImage(glyph(q.c,q.f),x*CW,y*CH);
+  }
+  octx.imageSmoothingEnabled=false; octx.drawImage(low,0,0,out.width,out.height);
+}
+
+/* ---------- { Sound / NoSound / Delay } ---------- */
+const cfg={color:false,sonido:1,vel:1};             // sonido: 0 nada, 1 pitidos, 2 también música
+try{Object.assign(cfg,JSON.parse(localStorage.getItem('segovia94.cfg')||localStorage.getItem('segovia98.cfg')||'{}'));}catch(e){}
+cfg.sonido=Number(cfg.sonido);
+const saveCfg=()=>{try{localStorage.setItem('segovia94.cfg',JSON.stringify(cfg));}catch(e){}};
+let ac=null, tnext=0;
+function beep(...notes){                            // pares frecuencia, milisegundos
+  if(!cfg.sonido||mudo||!ac||ac.state!=='running') return;
+  tnext=Math.max(tnext,ac.currentTime);
+  if(tnext>ac.currentTime+1.5) return;
+  for(let i=0;i<notes.length;i+=2){
+    const d=notes[i+1]/1000;
+    if(notes[i]){
+      const o=ac.createOscillator(),g=ac.createGain(); o.type='square'; o.frequency.value=notes[i];
+      g.gain.value=.035; o.connect(g).connect(ac.destination); o.start(tnext); o.stop(tnext+d);
+    }
+    tnext+=d;
+  }
+}
+const VEL=['LENTA','NORMAL','RÁPIDA'], FACT=[1.7,1,.4];
+const sleep=ms=>mudo?Promise.resolve():new Promise(r=>setTimeout(r,ms*FACT[cfg.vel]));
+
+/* ---------- { UNIT Musica } tres piezas propias, a dos voces ---------- */
+// Cada casilla es una corchea: nota, "-" la alarga, "." silencio, "|" compás
+const PIEZAS=[
+ {n:'Pasacalles del Acueducto',c:.17,ac:'C C F G C Am G C C C F G C Am G C F C G C F C G C',m:
+  'g4 - c5 - e5 - d5 c5|g4 - e5 - - - . .|a4 - f5 - e5 d5 c5 -|d5 - - - b4 - g4 -|g4 - c5 - e5 - g5 e5|a5 - g5 e5 c5 - - .|d5 - f5 e5 d5 c5 b4 d5|c5 - - - c5 - . .|'+
+  'g4 - c5 - e5 - d5 c5|g4 - e5 - - - . .|a4 - f5 - e5 d5 c5 -|d5 - - - b4 - g4 -|g4 - c5 - e5 - g5 e5|a5 - g5 e5 c5 - - .|d5 - f5 e5 d5 c5 b4 d5|c5 - - - c5 - . .|'+
+  'f5 - f5 g5 a5 - f5 -|e5 - e5 f5 g5 - e5 -|d5 e5 f5 d5 b4 - d5 -|c5 - e5 - g5 - - .|a5 - g5 f5 e5 - d5 -|g5 - f5 e5 d5 - c5 -|b4 - c5 d5 e5 d5 c5 b4|c5 - g4 - c5 - . .'},
+ {n:'Jota del Azoguejo',c:.165,ac:'G G D D D D D G C C D G C G D G',m:
+  'b4 c5 d5 - d5 -|b4 c5 d5 - g5 -|f#5 e5 d5 - c5 -|a4 - - - . .|a4 b4 c5 - c5 -|a4 b4 c5 - f#5 -|e5 d5 c5 - a4 -|b4 - - - . .|'+
+  'g5 - f#5 g5 a5 g5|e5 - - - c5 -|f#5 - e5 f#5 g5 f#5|d5 - - - b4 -|e5 d5 c5 - e5 -|d5 c5 b4 - d5 -|c5 b4 a4 - f#4 -|g4 - - - . .'},
+ {n:'Noche en la Judería',c:.23,ac:'Am G F E Am G F E Dm Am F E Am Dm E Am',m:
+  'a4 - - b4 c5 - b4 a4|b4 - - a4 g4 - - -|a4 - - g4 f4 - a4 -|g#4 - - - e4 - . .|e5 - - d5 c5 - b4 a4|d5 - - c5 b4 - g4 -|c5 b4 a4 - f4 - a4 -|b4 - - - g#4 - . .|'+
+  'd5 - f5 - e5 d5 c5 d5|e5 - - - c5 - a4 -|f5 - e5 d5 c5 - b4 c5|b4 - - - e5 - . .|a5 - g5 - f5 - e5 -|f5 - e5 - d5 - c5 -|b4 - c5 b4 g#4 - b4 -|a4 - - - - - . .'}
+];
+const ACORDES={C:'c3 g3 e3',F:'f2 c3 a2',G:'g2 d3 b2',D:'d3 a3 f#3',E:'e2 b2 g#2',Am:'a2 e3 c3',Dm:'d3 a3 f3'};
+const NOTAS=['c','c#','d','d#','e','f','f#','g','g#','a','a#','b'];
+const hz=n=>440*2**((NOTAS.indexOf(n.slice(0,-1))+12*n.slice(-1)-57)/12);
+function monta(z){                                  // pieza -> [inicio, duración, frecuencia, bajo]
+  const ev=[], acs=z.ac.split(' '); let t=0;
+  z.m.split('|').forEach((comp,k)=>{
+    const p=comp.split(' '), [r,q,tr]=ACORDES[acs[k]].split(' '), bajo=p.length===6?[r,q,q]:[r,q,tr,q];
+    bajo.forEach((n,i)=>ev.push([t+i*2,1.2,hz(n),true]));
+    p.forEach((n,i)=>{ if(n==='-'||n==='.') return; let d=1; while(p[i+d]==='-')d++; ev.push([t+i,d*.92,hz(n),false]); });
+    t+=p.length;
+  });
+  return {ev:ev.sort((a,b)=>a[0]-b[0]),largo:t};
+}
+let mus=null, ultima=-1;
+function callaMusica(){ if(mus){mus.g.disconnect();mus=null;} }
+function musica(){                                  // se llama a menudo y programa lo que viene
+  if(cfg.sonido<2||mudo||fondo===dos||document.hidden||!ac||ac.state!=='running') return callaMusica();
+  if(!mus||mus.fin<ac.currentTime){
+    callaMusica();
+    let k; do k=rnd(PIEZAS.length); while(k===ultima); ultima=k;
+    const g=ac.createGain(); g.gain.value=1; g.connect(ac.destination);
+    const z=monta(PIEZAS[k]), t0=ac.currentTime+.3;
+    const ev=[...z.ev,...z.ev.map(e=>[e[0]+z.largo,...e.slice(1)])];   // suena dos veces
+    mus={g,ev,i:0,t0,c:PIEZAS[k].c,fin:t0+z.largo*2*PIEZAS[k].c+2.5};
+  }
+  while(mus.i<mus.ev.length){
+    const [a,d,fr,bajo]=mus.ev[mus.i], t=mus.t0+a*mus.c; if(t>ac.currentTime+.6) break;
+    const o=ac.createOscillator(), g=ac.createGain(), vol=bajo?.012:.016, fin=t+d*mus.c;
+    o.type='square'; o.frequency.value=fr;
+    g.gain.setValueAtTime(vol,t); g.gain.linearRampToValueAtTime(vol*.45,fin);
+    o.connect(g).connect(mus.g); o.start(t); o.stop(fin); mus.i++;
+  }
+}
+setInterval(musica,150);
+/* ---------- { TYPE TCasilla = RECORD ... } ---------- */
+const BARRIOS={
+  jose:  {n:'Barrio de San José',      col:6,casa:5000},
+  millan:{n:'Barrio de San Millán',    col:3,casa:8000},
+  azog:  {n:'Alrededores del Azoguejo',col:4,casa:12000},
+  centro:{n:'Centro - Plaza Mayor',    col:1,casa:16000},
+  cole:  {n:'Colegios',                col:2},
+  trans: {n:'Transportes',             col:5}
+};
+const calle=(c,n,g,p,nota)=>({t:'calle',c,n,g,p,nota});
+const T=[
+ {t:'salida',c:'SALIDA',n:'Salida - El Acueducto'},
+ calle('Atenas','Calle Atenas','jose',6000,'La casa de la abuela.'),
+ {t:'carta',c:'Chismes',n:'Chismes',m:0},
+ calle('Riaza','Carretera de Riaza','jose',7000),
+ {t:'cole',c:'Claret',n:'Colegio Claret',g:'cole',p:15000},
+ {t:'tasa',c:'Z.Azul',n:'Multa de zona azul',p:4000},
+ calle('PClaret','Avenida Padre Claret','jose',8000),
+ {t:'carta',c:'Correo',n:'Correo',m:1},
+ {t:'carcel',c:'CÁRCEL',n:'La Cárcel (de visita)'},
+ calle('S.Franc','Calle San Francisco','millan',11000,'El barrio donde nació mamá.'),
+ calle('Pz.Acue','Plaza del Acueducto','millan',12000),
+ {t:'trans',c:'Autobús',n:'Estación de autobuses',g:'trans',p:13000},
+ calle('Av.Acue','Avenida del Acueducto','millan',14000),
+ {t:'cole',c:'Concepc',n:'Concepcionistas',g:'cole',p:15000},
+ {t:'nada',c:'ALAMEDA',n:'La Alameda (descanso)'},
+ calle('S.Juan','Calle San Juan','azog',17000),
+ {t:'carta',c:'Correo',n:'Correo',m:1},
+ calle('V.Roma','Vía Roma','azog',18000),
+ calle('Azoguej','Plaza del Azoguejo','azog',20000),
+ {t:'trans',c:'Tren',n:'Estación de tren',g:'trans',p:13000},
+ {t:'carta',c:'Chismes',n:'Chismes',m:0},
+ {t:'cole',c:'CasaTie',n:'Casa de la Tierra',g:'cole',p:15000},
+ {t:'guardia',c:'GUARDIA',n:'¡Te pilla el guardia!'},
+ calle('MalCons','Calle Mal Consejo','centro',24000,'Aquí vivíamos nosotros.'),
+ calle('Judería','La Judería','centro',25000),
+ calle('C.Real','Calle Real','centro',28000),
+ {t:'tasa',c:'Tapas',n:'Invitas a una ronda de tapas',p:6000},
+ calle('PzMayor','Plaza Mayor','centro',32000)
+];
+const N=T.length, CARCEL=8, PAGA=12000, INICIO=120000, FIANZA=5000;
+const GR={}; T.forEach((s,i)=>{if(s.g)(GR[s.g]=GR[s.g]||[]).push(i);});
+const FAC=[.09,.45,1.15,2.5,4];                     // alquiler: solar, 1, 2, 3 casas, hotel
+const renta=(i,h)=>Math.round(T[i].p*FAC[h]/100)*100;
+const ipc=()=>1+.5*Math.floor(G.ronda/40);           // los alquileres suben cada 40 rondas
+const RCOLE=[0,2500,6500,15000], RTRANS=[0,300,900];
+const costeCasa=i=>BARRIOS[T[i].g].casa;
+
+const CARTAS=[[
+ ['Se comenta en la Calle Real que has vendido tu viejo Spectrum. Cobras 5.000.',{m:5000}],
+ ['Te han visto copiando disquetes en el recreo. Vas a la cárcel.',{carcel:1}],
+ ['Los amigos te esperan en el Azoguejo. Avanza hasta allí.',{ir:18}],
+ ['La abuela tiene la comida en la mesa. Avanza hasta la calle Atenas.',{ir:1}],
+ ['Has dicho "invito yo" demasiado alto. Pagas 1.000 a cada jugador.',{cada:-1000}],
+ ['Un turista te compra una foto del Acueducto. Cobras 3.000.',{m:3000}],
+ ['Está nevando y el coche no sube la cuesta. Retrocedes 3 casillas.',{atras:3}],
+ ['El guardia resulta ser primo tuyo. Guarda este favor para salir de la cárcel.',{libre:1}]
+],[
+ ['Carta de tu tía de Cuéllar, con un billete dentro. Cobras 6.000.',{m:6000}],
+ ['Factura del teléfono: demasiadas horas de módem. Pagas 7.000.',{m:-7000}],
+ ['Goteras en todos los tejados. Pagas 2.500 por casa y 8.000 por hotel.',{obras:1}],
+ ['¡Es tu cumpleaños! Cada jugador te da 1.500.',{cada:1500}],
+ ['Te conceden la beca de informática. Cobras 10.000.',{m:10000}],
+ ['Citación junto al Acueducto. Avanza hasta la Salida y cobra la paga.',{ir:0}],
+ ['No devolviste la cinta del videoclub. Pagas 2.000 de recargo.',{m:-2000}],
+ ['Llega un indulto con muchos sellos. Guárdalo para salir de la cárcel.',{libre:1}]
+]];
+
+/* ---------- { VAR } estado de la partida ---------- */
+let G=null;
+const SIM=['☺','♠','♣','♦'], PCOL=[14,12,11,10];
+const pts=n=>String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,'.');
+const rnd=n=>Math.floor(Math.random()*n);
+const vivos=()=>G.pl.filter(p=>!p.ko);
+const de=p=>T.map((_,i)=>i).filter(i=>G.due[i]===p.id);
+const cuenta=(id,g)=>GR[g].filter(i=>G.due[i]===id).length;
+const entero=(id,g)=>cuenta(id,g)===GR[g].length;
+const conCasas=g=>GR[g].some(i=>G.casas[i]>0);
+const edif=h=>h===4?'hotel':h?h+(h>1?' casas':' casa'):'solar';
+// Dibujos del registro: marca -> [carácter, color]. '⌸' es el hotel: casita roja o, sin color, edificio
+const ICONO={'⌂':['⌂',10],'⌸':['⌂',12],'⚄':['⚄',15]};
+function log(s,ico){
+  let u=s; for(const p of G.pl) u=u.replaceAll(p.n,p.n.replaceAll(' ','\u00a0'));   // que no se parta un nombre
+  wrap(u,ico?52:53).forEach((l,i)=>G.log.push(ico?(i?' ':ico)+' '+l:l));
+  G.log=G.log.slice(-4);
+  if(!mudo) document.getElementById('voz').textContent=s;
+  paint();
+}
+function wrap(s,w){
+  const r=[]; let l='';
+  for(const p of s.split(' ')){ if((l+' '+p).trim().length>w){r.push(l);l=p;} else l=(l+' '+p).trim(); }
+  r.push(l); return r;
+}
+function nuevaPartida(jug){
+  G={v:1,pl:jug.map((j,i)=>({id:i,n:j.n,cpu:j.cpu,s:SIM[j.slot],col:PCOL[j.slot],din:INICIO,pos:0,jail:0,libre:0,ko:false})),
+     due:Array(N).fill(-1),casas:Array(N).fill(0),hip:Array(N).fill(false),
+     turno:rnd(jug.length),ronda:1,mazo:[[],[]],log:[],dados:null};
+  G.ini=G.turno;
+}
+const guardar=()=>{ if(mudo)return true; try{localStorage.setItem('segovia94.save',JSON.stringify(G));localStorage.removeItem('segovia98.save');return true;}catch(e){return false;} };
+const borrar=()=>{ if(mudo)return; try{localStorage.removeItem('segovia94.save');localStorage.removeItem('segovia98.save');}catch(e){} };
+function leer(){ try{const g=JSON.parse(localStorage.getItem('segovia94.save')||localStorage.getItem('segovia98.save'));return g&&g.v===1&&g.due.length===N?g:null;}catch(e){return null;} }
+
+/* ---------- { PROCEDURE DibujaTablero } ---------- */
+const BX=3, BY=1, PW=8, PH=3, NX=9, NY=7;
+function celda(i){
+  if(i<=8) return [i,0]; if(i<=14) return [8,i-8]; if(i<=22) return [22-i,6]; return [0,28-i];
+}
+const xy=i=>{const [c,r]=celda(i);return [BX+c*PW+1,BY+r*PH+1];};
+function casillaEn(x,y){
+  for(let i=0;i<N;i++){const [a,b]=xy(i); if(x>=a&&x<a+7&&y>=b&&y<b+2) return i;} return -1;
+}
+function malla(){
+  const ring=(c,r)=>c>=0&&r>=0&&c<NX&&r<NY&&(c===0||r===0||c===NX-1||r===NY-1);
+  const hz=(c,r)=>ring(c,r)||ring(c,r-1), vt=(c,r)=>ring(c,r)||ring(c-1,r);
+  const S={3:'│',12:'─',10:'┌',6:'┐',9:'└',5:'┘',11:'├',7:'┤',14:'┬',13:'┴',15:'┼'};
+  for(let r=0;r<=NY;r++)for(let c=0;c<=NX;c++){
+    const x=BX+c*PW,y=BY+r*PH, oR=r===0||r===NY, oC=c===0||c===NX;
+    if(c<NX&&hz(c,r)) put(x+1,y,(oR?'═':'─').repeat(PW-1),7);
+    if(r<NY&&vt(c,r)) for(let j=1;j<PH;j++) put(x,y+j,oC?'║':'│',7);
+    let ch;
+    if(oR&&oC) ch=r?(c?'╝':'╚'):(c?'╗':'╔');
+    else if(oR) ch=r?'╧':'╤'; else if(oC) ch=c?'╢':'╟';
+    else { // bits: 1 arriba, 2 abajo, 4 izquierda, 8 derecha
+      ch=S[(vt(c,r-1)?1:0)|(vt(c,r)?2:0)|(hz(c-1,r)?4:0)|(hz(c,r)?8:0)];
+    }
+    if(ch) put(x,y,ch,7);
+  }
+}
+let hover=-1, parpadeo=-1;
+const colP=p=>cfg.color?p.col:15;
+function tablero(){
+  malla();
+  T.forEach((s,i)=>{
+    const [x,y]=xy(i), g=s.g&&BARRIOS[s.g];
+    let f=s.t==='calle'?7:15,b=0;
+    if(cfg.color){ if(g){f=15;b=g.col;} else f=s.t==='carta'?14:s.t==='tasa'?12:15; }
+    if(i===hover||i===parpadeo){f=0;b=7;}
+    put(x,y,s.c.padEnd(7),f,b);
+    const aqui=G.pl.filter(p=>!p.ko&&p.pos===i), d=G.due[i];
+    if(d>=0){
+      const o=G.pl[d], h=G.casas[i];
+      put(x,y+1,o.s,colP(o)); if(G.hip[i]) put(x+1,y+1,'¤',7);
+      else if(h===4) put(x+1,y+1,cfg.color?'⌂':'▥',cfg.color?12:15);
+      else if(h){                                   // una casita por casa; con número solo si las fichas no dejan sitio
+        const cabe=1+h+aqui.length<=7;
+        put(x+1,y+1,'⌂'.repeat(cabe?h:1),cfg.color?10:15); if(!cabe) put(x+2,y+1,h,15);
+      }
+    } else if(s.p&&!aqui.length) put(x,y+1,pts(s.p).padStart(7),8);
+    else if(s.t==='carta'&&!aqui.length) put(x,y+1,'tarjeta',8);
+    aqui.forEach((p,k)=>put(x+7-aqui.length+k,y+1,p.s,p.id===G.turno?0:colP(p),p.id===G.turno?(cfg.color?p.col:7):0));
+  });
+}
+function centro(){
+  const x=12,f=cfg.color?6:7;
+  put(x,5,'▄'.repeat(55),f);
+  for(let i=0;i<55;i++){
+    const m=i%6; put(x+i,6,m===0?'█':m===1||m===5?'▀':' ',f);
+    put(x+i,7,m===0?'█':m===1||m===5?'▀':'▀',f); put(x+i,8,m===0?'█':' ',f);
+  }
+  put(x,9,'─'.repeat(55),8);
+  G.pl.forEach((p,k)=>{
+    const y=10+k, act=p.id===G.turno, c=p.ko?8:act?15:7;
+    put(x,y,act?'►':' ',15); put(x+2,y,p.s,p.ko?8:colP(p)); put(x+4,y,p.n,c);
+    put(x+15,y,p.ko?'en la ruina':pts(p.din).padStart(9)+' pts',c);
+    if(!p.ko){
+      put(x+31,y,de(p).length+' prop.',c);
+      put(x+41,y,(p.jail?'CÁRCEL':'')+(p.libre?' favor:'+p.libre:''),cfg.color?12:15);
+    }
+  });
+  put(x,14,'─'.repeat(55),8);
+  if(G.dados) put(x+2,14,` Dados: ${G.dados[0]} + ${G.dados[1]} = ${G.dados[0]+G.dados[1]} `,15);
+  put(x+42,14,` Ronda ${G.ronda} `,7);
+  G.log.forEach((l,i)=>{
+    const f=i===G.log.length-1?15:7, ic=ICONO[l[0]];
+    put(x+1,15+i,l,f);
+    if(cfg.color) for(const p of G.pl){             // cada nombre, con el color de su ficha
+      const re=new RegExp('(?<![\\p{L}\\p{N}])'+p.n.replace(/[.\-]/g,'\\$&')+'(?![\\p{L}\\p{N}])','gu');
+      for(const m of l.replaceAll('\u00a0',' ').matchAll(re)) put(x+1+m.index,15+i,p.n,p.col);
+    }
+    if(ic) put(x+1,15+i,l[0]==='⌸'&&!cfg.color?'▥':ic[0],cfg.color&&ic[1]!==15?ic[1]:f);
+  });
+}
+
+/* ---------- pintado general ---------- */
+const W=[]; let ayuda=false, barra=null, fondo=null;
+const PIE=[['F1','Ayuda'],['F2',''],['F3',''],['F4','']];
+let zonasPie=[];
+function paint(){
+  if(mudo) return;
+  fill(0,0,COLS,ROWS);
+  if(fondo) fondo();
+  else if(G){
+    put(0,0,' SEGOVIA 94'.padEnd(80),0,7);
+    if(hover>=0){
+      const s=T[hover],d=G.due[hover]; let t=s.n;
+      if(s.g) t+=d>=0?` - de ${G.pl[d].n}${G.hip[hover]?' (hipotecada)':s.t==='calle'?' ('+edif(G.casas[hover])+')':''}`:` - libre, ${pts(s.p)} pts`;
+      put(79-t.length,0,t,0,7);
+    }
+    tablero(); centro(); if(barra) barra();
+  }
+  for(const w of W) w();
+  if(fondo!==dos){
+    PIE[1][1]='Color: '+(cfg.color?'SÍ':'NO'); PIE[2][1]='Sonido: '+['NO','PITIDOS','PITIDOS Y MÚSICA'][cfg.sonido]; PIE[3][1]='Velocidad: '+VEL[cfg.vel];
+    put(0,24,' '.repeat(80),0,7); let x=1; zonasPie=[];
+    for(const [k,l] of PIE){ put(x,24,k,15,0); put(x+3,24,l,0,7); zonasPie.push([x,x+3+l.length,k]); x+=l.length+6; }
+  } else zonasPie=[];
+  if(ayuda) pintaAyuda();
+  flush();
+}
+function pintaAyuda(){
+  const L=['Compra calles, cobra alquileres y sé el último en pie.','',
+   '· Cada lado del tablero es un barrio. Con todas sus calles,',
+   '  el alquiler se dobla y puedes edificar: 3 casas y hotel.',
+   '· Colegios: cobran más cuantos más tengas.',
+   '· Autobús y tren: cobran 300 o 900 pts por punto de dados.',
+   '· Lo que nadie compra al caer sale a subasta.',
+   `· Al pasar por la Salida cobras ${pts(PAGA)} pts.`,
+   '· Cada 40 rondas sube el IPC, y con él los alquileres.',
+   '· Dobles repiten tirada. Tres seguidos: a la cárcel.',
+   `· De la cárcel se sale con dobles, un favor o ${pts(FIANZA)} pts.`,'',
+   'En el tablero:  ♠ dueño  ⌂⌂ casas  '+(cfg.color?'⌂':'▥')+' hotel  ¤ hipotecada','',
+   'Teclas: letras, flechas, Intro y Esc. O el ratón: pulsa una',
+   'casilla para ver su escritura. Se guarda sola cada turno.'];
+  frame(8,3,64,L.length+4,'AYUDA'); L.forEach((l,i)=>{
+    put(10,5+i,l,0,7); const k=l.indexOf('⌂⌂');
+    if(k>=0&&cfg.color){ put(10+k,5+i,'⌂⌂',2,7); put(10+l.lastIndexOf('⌂'),5+i,'⌂',4,7); }
+  });
+}
+
+/* ---------- { ReadKey } teclado y ratón ---------- */
+let espera=null, quiereSalir=false;
+const entrada=()=>new Promise(r=>espera=r);
+function emite(ev){ if(espera){const r=espera;espera=null;r(ev);} }
+function audio(){ try{ac=ac||new AudioContext(); if(ac.state==='suspended')ac.resume();}catch(e){} }
+function global_(k){
+  if(k==='F1') ayuda=!ayuda;
+  else if(k==='F2'){cfg.color=!cfg.color;beep(660,40,880,40);}
+  else if(k==='F3'){cfg.sonido=(cfg.sonido+1)%3;beep(880,60);musica();}
+  else if(k==='F4') cfg.vel=(cfg.vel+1)%3;
+  else return false;
+  saveCfg(); paint(); return true;
+}
+addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey) return;
+  audio();
+  if(['F1','F2','F3','F4','ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' ','Tab','Backspace',"'",'/'].includes(e.key)) e.preventDefault();
+  if(e.repeat&&!e.key.startsWith('Arrow')&&e.key!=='Backspace') return;
+  if(ayuda){ayuda=false;paint();return;}
+  if(global_(e.key)) return;
+  if(!espera&&e.key==='Escape') quiereSalir=true;
+  emite({k:e.key});
+});
+function raton(e){
+  const r=out.getBoundingClientRect();
+  return [Math.floor((e.clientX-r.left)/r.width*COLS),Math.floor((e.clientY-r.top)/r.height*ROWS)];
+}
+out.addEventListener('click',e=>{
+  audio(); const [x,y]=raton(e);
+  if(ayuda){ayuda=false;paint();return;}
+  if(y===24) for(const z of zonasPie) if(x>=z[0]&&x<z[1]){global_(z[2]);return;}
+  emite({clic:1,x,y});
+});
+out.addEventListener('mousemove',e=>{
+  const [x,y]=raton(e), h=G&&!fondo&&!W.length?casillaEn(x,y):-1;
+  if(h!==hover){hover=h;paint();}
+  if(W.length) emite({mueve:1,x,y});
+});
+out.addEventListener('wheel',e=>emite({k:e.deltaY>0?'ArrowDown':'ArrowUp'}),{passive:true});
+
+/* ---------- ventanas ---------- */
+// Nombre de la propiedad i con el color de su barrio, como en el tablero
+function etiqueta(x,y,texto,i){
+  const k=cfg.color?texto.indexOf(T[i].n):-1; if(k>=0) put(x+k,y,T[i].n,15,BARRIOS[T[i].g].col);
+}
+// ops: [{l:texto, v:valor, k:tecla, off:bool, cal:casilla}]   esc: valor al pulsar Esc   calles: colorea también lin
+async function menu({t,lin=[],ops,esc,sel=0,franja,calles,y:y0}){
+  const VIS=Math.min(ops.length,Math.max(3,18-lin.length)), w=Math.max(...lin.map(l=>l.length),...ops.map(o=>o.l.length+2),t.length+2,18)+6;
+  const h=lin.length+VIS+(lin.length?5:4), x=(COLS-w)>>1, y=y0??Math.max(1,(24-h)>>1), oy=y+(lin.length?lin.length+3:2);
+  let top=0;
+  const ok=i=>ops[i]&&!ops[i].off;
+  if(!ok(sel)) sel=Math.max(0,ops.findIndex(o=>!o.off));
+  const win=()=>{
+    frame(x,y,w,h,t);
+    if(franja!==undefined&&cfg.color) put(x+1,y+1,' '.repeat(w-2),15,franja);
+    lin.forEach((l,i)=>{
+      put(x+3,y+2+i,l,0,7);
+      const c=calles?T.findIndex(s=>s.g&&l.startsWith('  '+s.n)):-1; if(c>=0) etiqueta(x+3,y+2+i,l,c);
+    });
+    if(sel<top) top=sel; if(sel>=top+VIS) top=sel-VIS+1;
+    for(let i=0;i<VIS;i++){
+      const o=ops[top+i], s=top+i===sel;
+      put(x+2,oy+i,((s?'► ':'  ')+o.l).padEnd(w-4),s?15:o.off?8:0,s?0:7);
+      if(o.cal!==undefined) etiqueta(x+4,oy+i,o.l,o.cal);
+      const p=o.k&&!o.off?o.l.toUpperCase().indexOf(o.k):-1;
+      if(p>=0&&!s) put(x+4+p,oy+i,o.l[p],cfg.color?4:15,cfg.color?7:0);
+    }
+    if(top>0) put(x+w-2,oy,'▲',0,7); if(top+VIS<ops.length) put(x+w-2,oy+VIS-1,'▼',0,7);
+  };
+  const mov=d=>{let i=sel;do{i=(i+d+ops.length)%ops.length;}while(!ok(i)&&i!==sel);sel=i;beep(220,12);};
+  W.push(win);
+  try{
+    for(;;){
+      paint(); const e=await entrada();
+      if(e.k){
+        if(e.k==='ArrowDown') mov(1); else if(e.k==='ArrowUp') mov(-1);
+        else if((e.k==='ArrowLeft'||e.k==='ArrowRight')&&ops[sel].fl) return ops[sel].fl[e.k==='ArrowRight'?1:0];
+        else if((e.k==='Enter'||e.k===' ')&&ok(sel)){beep(440,25);return ops[sel].v;}
+        else if(e.k==='Escape'&&esc!==undefined) return esc;
+        else { const o=ops.find(o=>o.k&&!o.off&&o.k===e.k.toUpperCase()); if(o){beep(440,25);return o.v;} }
+      } else {
+        const i=e.y-oy; if(e.x>=x+2&&e.x<x+w-2&&i>=0&&i<VIS&&ok(top+i)){sel=top+i; if(e.clic){beep(440,25);return ops[sel].v;}}
+        else if(e.clic&&esc!==undefined&&(e.x<x||e.x>=x+w||e.y<y||e.y>=y+h)) return esc;
+      }
+    }
+  } finally { W.splice(W.indexOf(win),1); paint(); }
+}
+async function aviso(p,t,texto,franja){               // la CPU no pulsa teclas: se cierra solo
+  const lin=wrap(texto,44);
+  if(p&&p.cpu){
+    if(mudo) return;
+    const w=Math.max(...lin.map(l=>l.length),t.length+2)+6,h=lin.length+4;
+    const win=()=>{frame((COLS-w)>>1,8,w,h,t);lin.forEach((l,i)=>put(((COLS-w)>>1)+3,10+i,l,0,7));};
+    W.push(win); paint(); await sleep(1900); W.splice(W.indexOf(win),1); paint();
+  } else await menu({t,lin,ops:[{l:'Aceptar',v:0}],esc:0,franja});
+}
+async function escribe(t,def){
+  let s='';
+  const win=()=>{frame(24,9,32,6,t);put(27,11,'Nombre: '+(s||'').padEnd(11,'_'),0,7);put(27,12,`(Intro = ${def})`,8,7);};
+  W.push(win);
+  for(;;){
+    paint(); const e=await entrada();
+    if(e.clic||e.k==='Enter'||e.k==='Escape') break;
+    if(e.k==='Backspace') s=s.slice(0,-1);
+    else if(e.k&&e.k.length===1&&s.length<10&&/[\p{L}\p{N} .\-]/u.test(e.k)) s+=e.k;
+  }
+  W.pop(); return s.trim()||def;
+}
+async function pideBarra(p,ops){                      // línea de órdenes, fila 23
+  let zonas=[];
+  barra=()=>{
+    let x=1; zonas=[]; put(x,23,p.s+' '+p.n+' ►',colP(p)); x+=p.n.length+6;
+    for(const o of ops){
+      const i=o.l.toUpperCase().indexOf(o.k);
+      put(x,23,o.l,o.off?8:7); if(!o.off) put(x+i,23,o.l[i],cfg.color?14:0,cfg.color?0:7);
+      zonas.push([x,x+o.l.length,o]); x+=o.l.length+3;
+    }
+  };
+  try{
+    for(;;){
+      paint(); const e=await entrada(); let o=null;
+      if(e.k==='Enter') o=ops[0];
+      else if(e.k==='Escape') return 'menu';
+      else if(e.k) o=ops.find(o=>o.k===e.k.toUpperCase());
+      else if(e.clic){
+        const z=e.y===23&&zonas.find(z=>e.x>=z[0]&&e.x<z[1]); if(z) o=z[2];
+        const c=casillaEn(e.x,e.y); if(c>=0) await escritura(c);
+      }
+      if(o&&!o.off){beep(440,25);return o.v;}
+    }
+  } finally { barra=null; }
+}
+function fichaLineas(i){
+  const s=T[i], L=[s.n]; if(!s.g) return L;
+  L.push(BARRIOS[s.g].n); if(s.nota) L.push('"'+s.nota+'"'); L.push('');
+  const f=(a,b)=>L.push(a.padEnd(24)+pts(b).padStart(8));
+  f('Precio',s.p);
+  if(s.t==='calle'){
+    f('Alquiler del solar',renta(i,0)); f('  con el barrio entero',renta(i,0)*2);
+    for(let h=1;h<=4;h++) f('  con '+edif(h),renta(i,h));
+    f('Cuesta cada edificio',costeCasa(i));
+  } else if(s.t==='cole') for(let k=1;k<=3;k++) f(`Alquiler con ${k}`,RCOLE[k]);
+  else { f('Por punto, con 1',RTRANS[1]); f('Por punto, con 2',RTRANS[2]); }
+  f('Valor de hipoteca',s.p/2);
+  const d=G.due[i]; L.push('','Dueño: '+(d<0?'nadie':G.pl[d].n+(G.hip[i]?' (hipotecada)':'')));
+  return L;
+}
+async function escritura(i){
+  const s=T[i];
+  if(!s.g) return menu({t:'CASILLA',lin:[s.n+(s.p?`: ${pts(s.p)} pts`:'')],ops:[{l:'Cerrar',v:0}],esc:0});
+  return menu({t:'ESCRITURA',lin:fichaLineas(i),ops:[{l:'Cerrar',v:0}],esc:0,franja:BARRIOS[s.g].col});
+}
+
+/* ---------- dinero, deudas y ruina ---------- */
+const libreCasas=i=>T[i].t!=='calle'||!conCasas(T[i].g);
+const puedeHip=(p,i)=>G.due[i]===p.id&&!G.hip[i]&&libreCasas(i);
+const puedeEdif=(p,i)=>T[i].t==='calle'&&entero(p.id,T[i].g)&&!GR[T[i].g].some(j=>G.hip[j])&&G.casas[i]<4&&G.casas[i]===Math.min(...GR[T[i].g].map(j=>G.casas[j]))&&p.din>=costeCasa(i);
+const puedeVender=(p,i)=>G.due[i]===p.id&&G.casas[i]>0&&G.casas[i]===Math.max(...GR[T[i].g].map(j=>G.casas[j]));
+const costeLev=i=>Math.round(T[i].p*.55/100)*100;
+const liquido=p=>de(p).reduce((a,i)=>a+(G.casas[i]?G.casas[i]*costeCasa(i)/2:0)+(G.hip[i]?0:T[i].p/2),p.din);
+function edifica(p,i){p.din-=costeCasa(i);G.casas[i]++;beep(330,50,440,50,550,70);log(`${p.n} edifica en ${T[i].n}: ${edif(G.casas[i])}.`,G.casas[i]===4?'⌸':'⌂');}
+function vende(p,i){const h=G.casas[i]===4;p.din+=costeCasa(i)/2;G.casas[i]--;log(`${p.n} vende ${h?'un hotel':'una casa'} de ${T[i].n}.`,h?'⌸':'⌂');}
+function hipoteca(p,i){p.din+=T[i].p/2;G.hip[i]=true;log(`${p.n} hipoteca ${T[i].n}.`);}
+function levanta(p,i){p.din-=costeLev(i);G.hip[i]=false;log(`${p.n} levanta la hipoteca de ${T[i].n}.`);}
+
+async function paga(p,n,a){                           // false si se arruina
+  if(n<=0) return true;
+  if(p.din<n){
+    if(p.cpu){
+      while(p.din<n){
+        const c=de(p).filter(i=>puedeVender(p,i)).sort((a,b)=>T[a].p-T[b].p)[0];
+        const h=de(p).filter(i=>puedeHip(p,i)).sort((a,b)=>entero(p.id,T[a].g)-entero(p.id,T[b].g)||T[a].p-T[b].p)[0];
+        if(h!==undefined&&!(T[h].t==='calle'&&entero(p.id,T[h].g)&&c!==undefined)) hipoteca(p,h);
+        else if(c!==undefined) vende(p,c); else break;
+        await sleep(350);
+      }
+    } else {
+      beep(200,150,150,200);
+      while(p.din<n){
+        const r=await menu({t:'¡NO TE LLEGA!',lin:[`Debes ${pts(n)} pts${a?' a '+a.n:''}.`,`Tienes ${pts(p.din)} pts.`,`Vendiéndolo todo juntarías ${pts(liquido(p))} pts.`],
+          ops:[{l:'Vender edificios',k:'V',v:'v',off:!de(p).some(i=>G.casas[i])},{l:'Hipotecar',k:'H',v:'h',off:!de(p).some(i=>puedeHip(p,i))},{l:'Declararme en ruina',k:'R',v:'r'}]});
+        if(r==='v') await menuEdif(p,true); else if(r==='h') await menuHip(p,true);
+        else if(await menu({t:'¿SEGURO?',lin:['Quedarás fuera de la partida.'],ops:[{l:'No',k:'N',v:0},{l:'Sí, me rindo',k:'S',v:1}],esc:0})) break;
+      }
+    }
+  }
+  if(p.din<n){ await ruina(p,a); return false; }
+  p.din-=n; if(a) a.din+=n; return true;
+}
+async function ruina(p,a){
+  for(const i of de(p)){
+    if(G.casas[i]){p.din+=G.casas[i]*costeCasa(i)/2;G.casas[i]=0;}
+    if(a) G.due[i]=a.id; else {G.due[i]=-1;G.hip[i]=false;}
+  }
+  if(a){a.din+=p.din;a.libre+=p.libre;}
+  p.din=0;p.libre=0;p.jail=0;p.ko=true;
+  beep(392,150,370,150,349,150,330,400);
+  log(`${p.n} está en la ruina.${a?' Todo pasa a '+a.n+'.':''}`);
+  await aviso(p,'RUINA',`${p.n} se queda sin blanca y deja la partida.`);
+}
+
+/* ---------- compra y subasta ---------- */
+function valor(p,i){                                  // lo que vale una casilla para la CPU
+  const g=T[i].g, tengo=cuenta(p.id,g), otros=G.pl.filter(o=>o!==p&&!o.ko).some(o=>cuenta(o.id,g)===GR[g].length-1);
+  return T[i].p*(tengo===GR[g].length-1?1.9:otros?1.35:tengo?1.15:1);
+}
+async function ofrece(p,i){
+  const s=T[i]; let compra=false;
+  if(p.cpu){ await sleep(600); compra=p.din-s.p>=(valor(p,i)>s.p*1.3?0:9000); }
+  else {
+    if(p.din>=s.p) compra=await menu({t:'EN VENTA',lin:[...fichaLineas(i),`Tienes ${pts(p.din)} pts.`],franja:BARRIOS[s.g].col,
+      ops:[{l:'Comprar',k:'C',v:true},{l:'Dejar que salga a subasta',k:'S',v:false}]});
+    else await aviso(p,'EN VENTA',`${s.n} cuesta ${pts(s.p)} pts y no te llega. Sale a subasta.`);
+  }
+  if(compra){p.din-=s.p;G.due[i]=p.id;beep(523,60,659,60,784,110);log(`${p.n} compra ${s.n} por ${pts(s.p)}.`);}
+  else await subasta(i,p);
+}
+async function subasta(i,p0){
+  log(`Se subasta ${T[i].n}.`); beep(700,60,0,60,700,60);
+  const v=vivos(), k0=v.indexOf(p0); let q=[...v.slice(k0+1),...v.slice(0,k0+1)], puja=0, lider=null;
+  const tope=new Map(q.map(p=>[p,Math.min(p.din-4000,valor(p,i)*(.75+Math.random()*.35))]));
+  while(q.length&&!(q.length===1&&lider===q[0])){
+    const p=q.shift(); let n=0; const min=puja+(puja?500:1000);
+    if(p.cpu){
+      await sleep(450);
+      const t=tope.get(p); if(t>=min) n=Math.min(Math.floor(t/500)*500,puja+(t-puja>8000?3000:t-puja>3000?1000:500)+(puja?0:500));
+    } else if(p.din>=min){
+      n=await menu({t:'SUBASTA',lin:[T[i].n+` (vale ${pts(T[i].p)})`,lider?`Gana ${lider.n} con ${pts(puja)}`:'Nadie ha pujado todavía',`${p.n}: tienes ${pts(p.din)}`],
+        ops:[...[min,puja+2000,puja+5000].filter((n,j,a)=>a.indexOf(n)===j).map(n=>({l:'Pujar '+pts(n),v:n,off:n>p.din})),{l:'Retirarme',k:'R',v:0}],esc:0});
+    }
+    if(n>=min){puja=n;lider=p;q.push(p);log(`${p.n} puja ${pts(n)}.`);beep(500+Math.min(900,n/30),40);}
+    else log(`${p.n} se retira.`);
+  }
+  if(lider){lider.din-=puja;G.due[i]=lider.id;beep(523,60,784,120);log(`¡Adjudicada a ${lider.n} por ${pts(puja)}!`);}
+  else log('Nadie la quiere. Sigue libre.');
+  await sleep(700);
+}
+
+/* ---------- movimiento ---------- */
+async function dados(p){
+  let a,b;
+  const cara=(x,n)=>{
+    const P={1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]}[n];
+    frame(x,7,9,5,''); for(const k of P) put(x+2+(k%3)*2,8+Math.floor(k/3),'●',0,7);
+  };
+  const win=()=>{cara(29,a);cara(42,b);};
+  a=1+rnd(6);b=1+rnd(6);
+  if(!mudo){
+    W.push(win);
+    for(let i=0;i<9;i++){a=1+rnd(6);b=1+rnd(6);paint();beep(150+rnd(500),14);await sleep(55+i*12);}
+    beep(880,60); await sleep(650); W.splice(W.indexOf(win),1);
+  }
+  G.dados=[a,b]; log(`${p.n} saca ${a} y ${b}${a===b?': ¡dobles!':'.'}`,'⚄'); return [a,b];
+}
+async function avanza(p,n){
+  const d=n<0?-1:1;
+  for(let i=0;i<Math.abs(n);i++){
+    p.pos=(p.pos+d+N)%N;
+    if(p.pos===0&&d>0){p.din+=PAGA;beep(660,50,880,90);log(`${p.n} pasa por el Acueducto y cobra ${pts(PAGA)}.`);}
+    else beep(260+p.pos*8,18);
+    paint(); await sleep(125);
+  }
+}
+async function encarcela(p){
+  p.pos=CARCEL;p.jail=1;beep(300,120,250,120,200,260);log(`${p.n} va a la cárcel.`);await sleep(700);
+}
+async function cae(p){
+  const i=p.pos,s=T[i]; parpadeo=i; paint(); await sleep(260); parpadeo=-1;
+  if(s.g){
+    const d=G.due[i];
+    if(d<0) return ofrece(p,i);
+    if(d===p.id) return log(`${p.n} está en casa: ${s.n}.`);
+    const o=G.pl[d];
+    if(G.hip[i]) return log(`${s.n} está hipotecada: no se paga.`);
+    let r;
+    if(s.t==='calle') r=G.casas[i]?renta(i,G.casas[i]):renta(i,0)*(entero(d,s.g)?2:1);
+    else if(s.t==='cole') r=RCOLE[cuenta(d,'cole')];
+    else r=RTRANS[cuenta(d,'trans')]*(G.dados[0]+G.dados[1]);
+    r=Math.round(r*ipc()/100)*100;
+    beep(300,80,240,120); log(`${p.n} debe ${pts(r)} a ${o.n} por ${s.n}.`);
+    if(!p.cpu) await aviso(p,'ALQUILER',`${s.n} es de ${o.n}. Pagas ${pts(r)} pts.`,BARRIOS[s.g].col); else await sleep(800);
+    return paga(p,r,o);
+  }
+  if(s.t==='tasa'){
+    log(`${s.n}: ${p.n} paga ${pts(s.p)}.`); beep(300,80,240,120);
+    if(!p.cpu) await aviso(p,s.n.toUpperCase(),`Pagas ${pts(s.p)} pts.`); else await sleep(700);
+    return paga(p,s.p,null);
+  }
+  if(s.t==='guardia') return encarcela(p);
+  if(s.t==='carta') return carta(p,s.m);
+  log(`${p.n} descansa en ${s.t==='carcel'?'la cárcel, de visita':s.t==='salida'?'el Acueducto':'la Alameda'}.`); await sleep(400);
+}
+async function carta(p,m){
+  if(!G.mazo[m].length) G.mazo[m]=CARTAS[m].map((_,i)=>i).sort(()=>Math.random()-.5);
+  const [txt,e]=CARTAS[m][G.mazo[m].pop()];
+  beep(600,40,750,40,600,40); log(`${p.n} saca una tarjeta de ${m?'Correo':'Chismes'}.`);
+  await aviso(p,m?'CORREO':'CHISMES',(p.cpu?p.n+': ':'')+txt);
+  // resumen en el registro de lo que ha provocado la tarjeta
+  if(e.m>0){ p.din+=e.m; log(`${p.n} cobra ${pts(e.m)} por la tarjeta.`); }
+  else if(e.m<0){ if(await paga(p,-e.m,null)) log(`${p.n} paga ${pts(-e.m)} por la tarjeta.`); }
+  else if(e.carcel) await encarcela(p);
+  else if(e.libre){ p.libre++; log(`${p.n} se guarda un favor para salir de la cárcel.`); }
+  else if(e.ir!==undefined){ log(`${p.n} avanza hasta ${T[e.ir].n}.`); await avanza(p,(e.ir-p.pos+N)%N||N); if(e.ir) await cae(p); }
+  else if(e.atras){ log(`${p.n} retrocede ${e.atras} casillas.`); await avanza(p,-e.atras); await cae(p); }
+  else if(e.obras){
+    const n=de(p).reduce((a,i)=>a+(G.casas[i]===4?8000:G.casas[i]*2500),0);
+    if(!n) log(`${p.n} no tiene edificios: no paga nada.`);
+    else if(await paga(p,n,null)) log(`${p.n} paga ${pts(n)} por arreglar tejados.`);
+  }
+  else if(e.cada){
+    let total=0;
+    for(const o of vivos().filter(o=>o!==p)){
+      if(e.cada>0){ if(await paga(o,e.cada,p)) total+=e.cada; }
+      else if(await paga(p,-e.cada,o)) total-=e.cada; else break;
+    }
+    if(total&&!p.ko) log(e.cada>0?`${p.n} cobra ${pts(total)} en total: ${pts(e.cada)} de cada jugador.`:`${p.n} paga ${pts(total)} en total: ${pts(-e.cada)} a cada jugador.`);
+  }
+  if(p.cpu) await sleep(500);
+  paint();
+}
+
+/* ---------- gestión del jugador humano ---------- */
+async function menuEdif(p,soloVender){
+  let sel=0;
+  for(;;){
+    const L=T.map((_,i)=>i).filter(i=>T[i].t==='calle'&&G.due[i]===p.id&&entero(p.id,T[i].g));
+    if(!L.length||(soloVender&&!L.some(i=>G.casas[i]))){ if(!soloVender) await aviso(p,'EDIFICAR','Necesitas todas las calles de un barrio para poder edificar.'); return; }
+    const i=await menu({t:soloVender?'VENDER EDIFICIOS':'EDIFICIOS',lin:[`Tienes ${pts(p.din)} pts.`],sel,esc:-1,
+      ops:[...L.map(i=>({l:T[i].n.padEnd(23)+edif(G.casas[i]).padEnd(8),v:i,cal:i,off:soloVender&&!puedeVender(p,i)})),{l:'Volver',k:'V',v:-1}]});
+    if(i<0) return; sel=L.indexOf(i);
+    const c=costeCasa(i);
+    const r=soloVender?'v':await menu({t:T[i].n.toUpperCase(),lin:['Hay que edificar y vender por igual','en todas las calles del barrio.'],esc:0,franja:BARRIOS[T[i].g].col,
+      ops:[{l:`Edificar (-${pts(c)})`,k:'E',v:'e',off:!puedeEdif(p,i)},{l:`Vender (+${pts(c/2)})`,k:'V',v:'v',off:!puedeVender(p,i)},{l:'Nada',k:'N',v:0}]});
+    if(r==='e') edifica(p,i); else if(r==='v') vende(p,i);
+  }
+}
+async function menuHip(p,soloHip){
+  let sel=0;
+  for(;;){
+    const L=de(p).filter(i=>!soloHip||!G.hip[i]);
+    if(!L.length){ if(!soloHip) await aviso(p,'HIPOTECAS','Todavía no tienes propiedades.'); return; }
+    const i=await menu({t:'HIPOTECAS',lin:[`Tienes ${pts(p.din)} pts.`],sel,esc:-1,
+      ops:[...L.map(i=>({l:T[i].n.padEnd(23)+(G.hip[i]?'levantar -'+pts(costeLev(i)):libreCasas(i)?'hipotecar +'+pts(T[i].p/2):'tiene edificios'),v:i,cal:i,off:G.hip[i]?p.din<costeLev(i):!puedeHip(p,i)})),{l:'Volver',k:'V',v:-1}]});
+    if(i<0) return; sel=L.indexOf(i);
+    if(G.hip[i]) levanta(p,i); else hipoteca(p,i);
+  }
+}
+async function menuInfo(p){
+  const i=await menu({t:'VER ESCRITURA',ops:T.map((s,i)=>({l:s.n+(G.due[i]>=0?'  '+G.pl[G.due[i]].s:''),v:i,cal:i})).filter(o=>T[o.v].g),esc:-1});
+  if(i>=0) await escritura(i);
+}
+
+/* ---------- tratos ---------- */
+function patrimonio(id,due){                          // valoración para la CPU
+  let t=0;
+  for(const g in GR){
+    const m=GR[g].filter(i=>due[i]===id), s=GR[g].reduce((a,i)=>a+T[i].p,0);
+    for(const i of m) t+=G.hip[i]?T[i].p*.5:T[i].p;
+    if(m.length===GR[g].length) t+=s*.8; else if(m.length>1) t+=s*.12;
+  }
+  return t;
+}
+// din > 0: 'a' paga a 'b'
+function balance(a,b,da,db,din){
+  const due=G.due.slice(); da.forEach(i=>due[i]=b.id); db.forEach(i=>due[i]=a.id);
+  return [patrimonio(a.id,due)-patrimonio(a.id,G.due)-din, patrimonio(b.id,due)-patrimonio(b.id,G.due)+din];
+}
+const leGusta=(yo,otro)=>yo>500&&yo>=.3*otro;
+function resumenTrato(a,b,da,db,din){                 // como mucho 3 de las 4 líneas del registro
+  const lista=(l,d,modo)=>{
+    const x=modo===2&&l.length>1?[l.length+' propiedades']:l.map(i=>(modo?T[i].c:T[i].n)+(G.hip[i]?' (hip.)':''));
+    if(d>0) x.push(pts(d)+' pts');
+    return x.length>1?x.slice(0,-1).join(', ')+' y '+x[x.length-1]:x[0]||'';
+  };
+  const frase=modo=>{
+    const A=lista(da,din,modo), B=lista(db,-din,modo);
+    return !A?`Trato: ${b.n} da ${B} a ${a.n} a cambio de nada.`:`Trato: ${a.n} da ${A} a ${b.n} ${B?'por '+B:'a cambio de nada'}.`;
+  };
+  return [0,1].map(frase).find(s=>wrap(s,53).length<=3)||frase(2);
+}
+function cambia(a,b,da,db,din){
+  da.forEach(i=>G.due[i]=b.id); db.forEach(i=>G.due[i]=a.id); a.din-=din; b.din+=din;
+  beep(523,60,659,60,523,60,784,120); log(resumenTrato(a,b,da,db,din));
+}
+function lineasTrato(a,b,da,db,din){
+  const n=l=>l.map(i=>T[i].n+(G.hip[i]?' (hip.)':''));
+  return [`${a.n} da:`,...n(da).map(s=>'  '+s),...(din>0?[`  ${pts(din)} pts`]:[]),...(!da.length&&din<=0?['  nada']:[]),
+          `${b.n} da:`,...n(db).map(s=>'  '+s),...(din<0?[`  ${pts(-din)} pts`]:[]),...(!db.length&&din>=0?['  nada']:[])];
+}
+const negociables=p=>de(p).filter(libreCasas);
+async function menuTrato(p){
+  const id=await menu({t:'TRATO CON...',ops:vivos().filter(o=>o!==p).map(o=>({l:`${o.s} ${o.n}`,v:o.id})),esc:-1});
+  if(id<0) return; const o=G.pl[id], da=new Set(), db=new Set(); let din=0, sel=0;
+  for(;;){
+    const A=negociables(p),B=negociables(o);
+    const ops=[...A.map(i=>({l:`[${da.has(i)?'x':' '}] Doy  ${T[i].n}${G.hip[i]?' (hip.)':''}`,v:['a',i],cal:i})),
+      ...B.map(i=>({l:`[${db.has(i)?'x':' '}] Pido ${T[i].n}${G.hip[i]?' (hip.)':''}`,v:['b',i],cal:i})),
+      {l:'Poner 1.000 más yo',v:['d',1000]},{l:'Pedir 1.000 más',v:['d',-1000]},
+      {l:'Proponer el trato',k:'P',v:['ok'],off:!da.size&&!db.size},{l:'Dejarlo',k:'J',v:['no']}];
+    ops.forEach(o=>{if(o.v[0]==='d')o.fl=[['d',-1000],['d',1000]];});
+    const v=await menu({t:'TRATO',lin:[`Dinero: ${din>0?'pones '+pts(din):din<0?'pides '+pts(-din):'nada'}`,`Tienes ${pts(p.din)}; ${o.n}, ${pts(o.din)}`],ops,sel,esc:['no']});
+    sel=Math.max(0,ops.findIndex(o=>o.v===v)>=0?ops.findIndex(o=>o.v===v):sel);
+    if(v[0]==='no') return;
+    if(v[0]==='a'||v[0]==='b'){const s=v[0]==='a'?da:db; s.has(v[1])?s.delete(v[1]):s.add(v[1]);}
+    if(v[0]==='d'){din=Math.max(-o.din,Math.min(p.din,din+v[1])); sel=A.length+B.length+(v[1]>0?0:1);}
+    if(v[0]==='ok'){
+      const a=[...da],b=[...db]; let si;
+      if(o.cpu){const [yo,el]=balance(p,o,a,b,din); si=leGusta(el,yo);}
+      else si=await menu({t:`${o.n.toUpperCase()}, ¿ACEPTAS?`,calles:true,lin:lineasTrato(p,o,a,b,din),ops:[{l:'Sí',k:'S',v:true},{l:'No',k:'N',v:false}],esc:false});
+      if(si){cambia(p,o,a,b,din);return;}
+      beep(200,160); await aviso(p,'NO HAY TRATO',`${o.n} dice que no.`);
+    }
+  }
+}
+async function cpuTrato(p){
+  if(Math.random()>.4) return;
+  for(const g in GR){
+    if(g!=='cole'&&g!=='trans'&&conCasas(g)) continue;
+    const falta=GR[g].filter(i=>G.due[i]!==p.id);
+    if(falta.length!==1||G.due[falta[0]]<0) continue;
+    const i=falta[0], o=G.pl[G.due[i]];
+    if((p.no||{})[i]>G.ronda) continue;
+    // a cambio, algo que también le sirva al otro, o solo dinero
+    const extra=negociables(p).filter(j=>T[j].g!==g).sort((a,b)=>cuenta(o.id,T[b].g)-cuenta(o.id,T[a].g)).slice(0,2).map(j=>[j]);
+    for(const da of [[],...extra]) for(let din=0;din<=p.din-8000;din+=2000){
+      const [yo,el]=balance(p,o,da,[i],din); if(yo<=0) break;
+      if(!leGusta(el,yo)) continue;
+      let si=true;
+      if(!o.cpu){ beep(700,60,900,60); si=await menu({t:`${p.n.toUpperCase()} PROPONE UN TRATO`,calles:true,lin:lineasTrato(p,o,da,[i],din),ops:[{l:'No, gracias',k:'N',v:false},{l:'Aceptar',k:'A',v:true}],esc:false}); }
+      if(si) cambia(p,o,da,[i],din); else {(p.no=p.no||{})[i]=G.ronda+5; log(`${o.n} rechaza el trato de ${p.n}.`);}
+      await sleep(si?2200:700); return;
+    }
+  }
+}
+async function cpuGestion(p){
+  await cpuTrato(p);
+  for(;;){
+    const reserva=p.jail?8000:14000;
+    const h=de(p).filter(i=>G.hip[i]&&p.din-costeLev(i)>reserva+(entero(p.id,T[i].g)?0:12000)).sort((a,b)=>entero(p.id,T[b].g)-entero(p.id,T[a].g))[0];
+    if(h!==undefined){levanta(p,h);await sleep(400);continue;}
+    const c=de(p).filter(i=>puedeEdif(p,i)&&p.din-costeCasa(i)>reserva).sort((a,b)=>T[b].p-T[a].p)[0];
+    if(c===undefined) break; edifica(p,c); await sleep(450);
+  }
+}
+
+/* ---------- { PROCEDURE Turno } ---------- */
+async function humano(p,tira){
+  for(;;){
+    const ops=[];
+    if(tira) ops.push({l:'Tirar',k:'T',v:'tira'}); else ops.push({l:'Pasar',k:'P',v:'pasa'});
+    if(tira&&p.jail){ops.push({l:'Fianza',k:'F',v:'fianza',off:p.din<FIANZA}); if(p.libre)ops.push({l:'Usar favor',k:'U',v:'favor'});}
+    ops.push({l:'Edificar',k:'E',v:'e'},{l:'Hipotecas',k:'H',v:'h'},{l:'Negociar',k:'N',v:'n'},{l:'Info',k:'I',v:'i'},{l:'Menú',k:'M',v:'menu'});
+    const r=await pideBarra(p,ops);
+    if(r==='e') await menuEdif(p); else if(r==='h') await menuHip(p); else if(r==='n') await menuTrato(p); else if(r==='i') await menuInfo(p);
+    else if(r==='menu'){ if(await menu({t:'MENÚ',ops:[{l:'Seguir jugando',k:'S',v:0},{l:'Guardar y salir',k:'G',v:1}],esc:0})) return 'salir'; }
+    else return r;
+  }
+}
+async function turno(p){
+  let dbl=0;
+  for(;;){
+    let r;
+    if(p.cpu){
+      await sleep(500); await cpuGestion(p); r='tira';
+      if(p.jail){
+        const interesa=G.due.filter((d,i)=>T[i].g&&d<0).length>4;
+        if(p.libre) r='favor'; else if(interesa&&p.din>25000) r='fianza';
+      }
+    } else r=await humano(p,true);
+    if(r==='salir') return 'salir';
+    if(r==='favor'){p.libre--;p.jail=0;log(`${p.n} usa un favor y sale de la cárcel.`);if(!p.cpu)continue;}
+    if(r==='fianza'){p.din-=FIANZA;p.jail=0;log(`${p.n} paga la fianza.`);if(!p.cpu)continue;}
+    const [a,b]=await dados(p); let otra=a===b;
+    if(p.jail){
+      otra=false;
+      if(a===b){p.jail=0;log(`¡Dobles! ${p.n} sale de la cárcel.`);}
+      else if(p.jail>=3){log(`Tercer intento: ${p.n} paga la fianza.`); if(!await paga(p,FIANZA,null)) return; p.jail=0;}
+      else {p.jail++;log(`${p.n} sigue en la cárcel.`);await sleep(600);break;}
+    } else if(a===b&&++dbl===3){log('¡Tres dobles seguidos!');await encarcela(p);break;}
+    await avanza(p,a+b); await cae(p); paint(); await sleep(400);
+    if(p.ko||p.jail||!otra||vivos().length<2) break;
+    log(`${p.n} vuelve a tirar.`);
+  }
+  if(!p.ko&&!p.cpu&&vivos().length>1) return humano(p,false);
+}
+function siguiente(){
+  do{ G.turno=(G.turno+1)%G.pl.length; if(G.turno===G.ini&&++G.ronda%40===0) log('Sube el IPC: los alquileres se encarecen.'); }while(G.pl[G.turno].ko);
+}
+async function partida(){
+  fondo=null; quiereSalir=false; paint();
+  while(vivos().length>1){
+    if(quiereSalir){
+      quiereSalir=false;
+      if(!mudo&&await menu({t:'PAUSA',ops:[{l:'Seguir jugando',k:'S',v:0},{l:'Guardar y salir',k:'G',v:1}],esc:0})){guardar();return;}
+    }
+    guardar();
+    const p=G.pl[G.turno], r0=G.ronda;
+    if(await turno(p)==='salir'){ guardar(); return; }
+    if(vivos().length<2) break;
+    siguiente(); if(mudo&&r0>2000) return;
+  }
+  borrar(); const g=vivos()[0]; if(mudo) return;
+  G.turno=g.id; paint();
+  beep(523,110,659,110,784,110,1047,220,784,110,1047,400);
+  await menu({t:'FIN DE LA PARTIDA',lin:[`¡${g.n} se queda con toda Segovia!`,'',`Dinero: ${pts(g.din)} pts`,`Propiedades: ${de(g).length}`,`Rondas: ${G.ronda}`],ops:[{l:'Volver al menú',v:0}],esc:0});
+}
+
+/* ---------- portada y MS-DOS ---------- */
+let lineasDos=[], cursorOn=true;
+function dos(){
+  const v=lineasDos.slice(-24); v.forEach((l,i)=>put(0,i,l,7));
+  if(cursorOn&&v.length) put(v[v.length-1].length,v.length-1,'_',7);
+}
+const LETRAS={S:['████','█▄▄▄','▄▄▄█'],E:['████','█▄▄ ','█▄▄▄'],G:['████','█ ▄▄','█▄▄█'],O:['████','█  █','█▄▄█'],V:['█  █','█  █','▀▄▄▀'],I:['█','█','█'],A:['████','█▄▄█','█  █'],9:['████','█▄▄█','▄▄▄█'],4:['█  █','█▄▄█','   █']};
+function portada(){
+  const f=cfg.color?6:7;
+  let x=20; for(const l of 'SEGOVIA94'){ if(l==='9'&&x<50) x+=2; LETRAS[l].forEach((r,j)=>put(x,2+j,r,cfg.color&&l<='9'?14:15)); x+=LETRAS[l][0].length+1; }
+  put(24,6,'El juego de comprar calles, en 80x25',7);
+  put(0,16,'▄'.repeat(80),f);
+  for(let i=0;i<80;i++){
+    const m=i%8,p=m===0||m===7, a=m===1||m===6;
+    put(i,17,p?'█':a?'▀':' ',f); put(i,18,p?'█':' ',f); put(i,19,p||a?'█':'▀',f);
+    put(i,20,p?'█':a?'▀':' ',f); for(let y=21;y<23;y++) put(i,y,p?'█':' ',f);
+  }
+  put(0,23,'▀'.repeat(80),8);
+}
+async function teclea(s){ for(const c of s){lineasDos[lineasDos.length-1]+=c;paint();beep(1200,5);await sleep(45);} }
+async function arranque(){
+  fondo=dos; lineasDos=['MS-DOS, sesión de 1994','','C:\\>']; let salta=false; entrada().then(()=>salta=true);
+  paint(); await sleep(600);
+  for(const [o,r] of [['cd juegos',['','C:\\JUEGOS>']],['segovia94',['Cargando barrios...','Colocando el Acueducto, piedra a piedra...','']]]){
+    if(salta) break; await teclea(o); lineasDos.push(...r); paint(); await sleep(500);
+  }
+  espera=null;
+}
+async function configura(){
+  const J=[{n:'Jugador 1',m:1},{n:'Pentium',m:2},{n:'Fortran',m:2},{n:'Sysop',m:0}], M=['---','HUMANO','ORDENADOR']; let sel=4;
+  for(;;){
+    const r=await menu({t:'JUGADORES',lin:['Pulsa en cada uno para cambiarlo.'],sel,esc:-1,y:8,
+      ops:[...J.map((j,i)=>({l:`${SIM[i]} Jugador ${i+1}   ${M[j.m]}`,v:i})),{l:'Empezar',k:'E',v:4,off:J.filter(j=>j.m).length<2},{l:'Volver',k:'V',v:-1}]});
+    if(r<0) return null; sel=r; if(r<4){J[r].m=(J[r].m+1)%3;continue;}
+    const cpu=['Pentium','Fortran','Sysop','Cobol'], R=[];
+    for(let i=0;i<4;i++) if(J[i].m) R.push({slot:i,cpu:J[i].m===2,n:J[i].m===2?cpu.shift():await escribe('JUGADOR '+(i+1),'Jugador '+(i+1))});
+    return R;
+  }
+}
+async function principal(){
+  await arranque();
+  for(;;){
+    fondo=portada; G=null; hover=-1; const g=leer();
+    const r=await menu({t:'MENÚ',y:8,ops:[{l:'Continuar partida',k:'C',v:'c',off:!g},{l:'Nueva partida',k:'N',v:'n'},{l:'Ayuda',k:'A',v:'a'},{l:'Salir al DOS',k:'S',v:'s'}]});
+    if(r==='c'){G=g;await partida();}
+    else if(r==='n'){const j=await configura(); if(j){nuevaPartida(j);await partida();}}
+    else if(r==='a'){ayuda=true;paint();}
+    else {
+      fondo=dos; lineasDos=['C:\\JUEGOS>segovia94','','Runtime error 200 at 1994:0094.','','(Es broma. Pulsa una tecla para volver.)','','C:\\JUEGOS>']; paint(); beep(120,300);
+      while(true){const e=await entrada(); if(e.k||e.clic) break;}
+    }
+  }
+}
+setInterval(()=>{ if(fondo===dos){cursorOn=!cursorOn;paint();} },400);
+if(!location.hash.includes('prueba')) principal();
+</script>
+</body>
+</html>
