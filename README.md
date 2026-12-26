@@ -8,21 +8,21 @@
 ║   SEGOVIA 94                                              Versión 1.0      ║
 ║   Compra calles, cobra alquileres y sé el último en pie.                   ║
 ║                                                                            ║
+║   Hacia 1994 yo era un crío que aprendía a programar con Turbo Pascal.     ║
+║   Con él me hice un juego de comprar calles, con la pantalla dibujada a    ║
+║   base de caracteres. Le tenía mucho cariño y se perdió, como se perdían   ║
+║   entonces las cosas: sin copia de seguridad.                              ║
+║                                                                            ║
+║   Esto es su recuerdo, rehecho muchos años después. Sigue siendo una       ║
+║   pantalla de texto de 80x25 con marcos dobles, ventanas con sombra y      ║
+║   pitidos. Y sus calles son las de Segovia: las de mi familia y mis        ║
+║   barrios.                                                                 ║
+║                                                                            ║
 ║   Requisitos:  un navegador, un teclado o un ratón, y ganas de picarse.    ║
 ║   No requiere: instalación, conexión, disquete 2 de 3 ni HIMEM.SYS.        ║
 ║                                                                            ║
 ╚════════════════════════════════════════════════════════════════════════════╝
 ```
-
-## C:\\> TYPE HISTORIA.TXT
-
-De pequeño aprendí a programar con **Turbo Pascal**. Con él me hice un juego de comprar calles, con la pantalla dibujada a base de
-caracteres. Le tenía mucho cariño y se perdió, como se perdían entonces las
-cosas: sin copia de seguridad.
-
-Esto es su recuerdo, rehecho muchos años después. Sigue siendo una pantalla de
-texto de 80x25 con marcos dobles, ventanas con sombra y pitidos. Y sus calles
-son las de **Segovia**: las de mi familia y mis barrios.
 
 ## C:\\> CD JUEGOS
 
@@ -33,10 +33,7 @@ Cargando barrios...
 Colocando el Acueducto, piedra a piedra...
 ```
 
-### ► [JUGAR AHORA](https://segoedu.github.io/segovia94/segovia94.html)
-
-O descarga [`segovia94.html`](segovia94.html) y ábrelo con doble clic: es un solo
-archivo y funciona sin conexión.
+► Puedes **[jugar ahora](https://segoedu.github.io/segovia94/segovia94.html)** o descargar [`segovia94.html`](segovia94.html) y abrirlo con doble clic: es un solo archivo y funciona sin conexión.
 
 ## C:\\JUEGOS> DIR *.JPG
 
@@ -87,7 +84,7 @@ partida se guarda sola al empezar cada turno.
 La música son tres piezas a dos voces: *Pasacalles del Acueducto*, *Jota del
 Azoguejo* y *Noche en la Judería*.
 
-## C:\\JUEGOS> TYPE TECNICO.TXT
+## C:\\JUEGOS> TYPE SEGOVIA94.PAS
 
 ```pascal
 PROGRAM Segovia94;
